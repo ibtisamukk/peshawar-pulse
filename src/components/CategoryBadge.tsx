@@ -46,10 +46,11 @@ export function CategoryBadge({
 }) {
   const meta = CATEGORY_MAP[category] ?? CATEGORY_MAP.other;
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${meta.bgClass} ${meta.textClass} ${meta.borderClass}`}
-    >
-      <CategoryIcon category={category} className="h-3 w-3 shrink-0" />
+    <span className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900/90 px-2 py-0.5 text-[11px] font-medium text-zinc-300">
+      <span
+        className="h-1.5 w-1.5 rounded-full shrink-0"
+        style={{ backgroundColor: meta.dotColor }}
+      />
       <span>{compact ? meta.shortLabel : meta.label}</span>
     </span>
   );
