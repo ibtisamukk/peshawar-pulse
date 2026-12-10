@@ -16,9 +16,8 @@ export default function Icon() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          background: "linear-gradient(135deg, #064e3b 0%, #070b0f 100%)",
+          background: "linear-gradient(135deg, #059669 0%, #047857 100%)",
           borderRadius: "16px",
-          border: "3px solid #10b981",
         }}
       >
         <div
@@ -26,19 +25,19 @@ export default function Icon() {
             width: "34px",
             height: "34px",
             borderRadius: "9999px",
-            background: "rgba(16, 185, 129, 0.25)",
+            background: "rgba(255, 255, 255, 0.25)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            border: "2px solid #34d399",
+            border: "2.5px solid #ffffff",
           }}
         >
           <div
             style={{
-              width: "14px",
-              height: "14px",
+              width: "12px",
+              height: "12px",
               borderRadius: "9999px",
-              background: "#34d399",
+              background: "#ffffff",
             }}
           />
         </div>
