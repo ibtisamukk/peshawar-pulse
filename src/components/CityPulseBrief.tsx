@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ArrowUpRight, RefreshCw } from "lucide-react";
+import { ArrowUpRight, RefreshCw, Sparkles } from "lucide-react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { timeAgo } from "@/lib/peshawar-data";
 import type { IssueUpdate } from "@/lib/types";
@@ -95,42 +95,56 @@ export function CityPulseBrief({
 
   if (!configured) return null;
 
-  const statusBadge =
+  const friendlyStatus =
     summary?.pulse_status === "HIGH ALERT"
-      ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
+      ? {
+          label: "Busy right now",
+          pillClass: "border-rose-200 bg-rose-50 text-rose-700",
+        }
       : summary?.pulse_status === "ELEVATED"
-        ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
-        : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300";
+        ? {
+            label: "Active today",
+            pillClass: "border-amber-200 bg-amber-50 text-amber-800",
+          }
+        : {
+            label: "Calm",
+            pillClass: "border-emerald-200 bg-emerald-50 text-emerald-700",
+          };
 
   return (
-    <section className="space-y-2">
-      {/* Clean shadcn Alert / Summary Card */}
-      <div className="flex flex-col justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-900/50 px-4 py-3 sm:flex-row sm:items-center">
+    <section className="space-y-2.5">
+      {/* Warm Community Snapshot Banner */}
+      <div className="flex flex-col justify-between gap-3 rounded-2xl border border-stone-200/90 bg-white px-4 py-3.5 shadow-xs sm:flex-row sm:items-center sm:px-5">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-zinc-400">
-              Live Edge Brief
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+              <Sparkles className="h-3.5 w-3.5" />
+              What&apos;s happening in Peshawar
             </span>
             {summary && (
               <span
-                className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${statusBadge}`}
+                className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${friendlyStatus.pillClass}`}
               >
-                {summary.pulse_status}
+                {friendlyStatus.label}
               </span>
             )}
             {summary && (
-              <span className="hidden text-xs text-zinc-500 sm:inline">
-                · Top issue type:{" "}
-                <span className="text-zinc-300">{summary.top_category}</span> ·{" "}
-                <span className="text-zinc-300">{summary.resolution_rate}%</span>{" "}
-                resolved
+              <span className="hidden text-xs text-stone-500 sm:inline">
+                · Most reported:{" "}
+                <strong className="font-medium text-stone-700">
+                  {summary.top_category}
+                </strong>{" "}
+                ·{" "}
+                <strong className="font-medium text-emerald-700">
+                  {summary.resolution_rate}% resolved
+                </strong>
               </span>
             )}
           </div>
-          <p className="text-sm text-zinc-200">
+          <p className="text-sm font-medium text-stone-800">
             {summary
               ? summary.headline
-              : "Loading live Peshawar intelligence summary..."}
+              : "Checking the latest reports from neighborhoods across Peshawar..."}
           </p>
         </div>
 
@@ -139,31 +153,31 @@ export function CityPulseBrief({
             <button
               type="button"
               onClick={() => onFocusIssue(summary.top_issue_id!)}
-              className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800"
+              className="inline-flex items-center gap-1 rounded-full border border-stone-200 bg-stone-50 px-3.5 py-1.5 text-xs font-semibold text-stone-700 transition hover:border-stone-300 hover:bg-stone-100"
             >
-              <span>View #1 Hotspot</span>
-              <ArrowUpRight className="h-3.5 w-3.5 text-zinc-400" />
+              <span>See top issue</span>
+              <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
           )}
           <button
             type="button"
             onClick={fetchEdgeBrief}
             disabled={loading}
-            className="rounded-lg border border-zinc-800 bg-zinc-950 p-1.5 text-zinc-400 transition hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-50"
-            title="Refresh Edge summary"
-            aria-label="Refresh Edge summary"
+            className="rounded-full border border-stone-200 bg-white p-2 text-stone-500 transition hover:bg-stone-50 hover:text-stone-800 disabled:opacity-50"
+            title="Refresh city summary"
+            aria-label="Refresh city summary"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
           </button>
         </div>
       </div>
 
-      {/* Subtle Live Activity Ticker */}
+      {/* Friendly Community Activity Strip */}
       {recentUpdates.length > 0 && (
-        <div className="flex items-center gap-2 overflow-x-auto rounded-lg border border-zinc-800/80 bg-zinc-950/80 px-3 py-1.5">
-          <span className="inline-flex shrink-0 items-center gap-1.5 pr-1 text-[11px] font-medium text-zinc-400">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            Activity
+        <div className="flex items-center gap-2 overflow-x-auto rounded-xl border border-stone-200/80 bg-white/80 px-3 py-2">
+          <span className="inline-flex shrink-0 items-center gap-1.5 pr-1 text-xs font-semibold text-stone-600">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            Recent activity
           </span>
           <div className="flex items-center gap-1.5">
             {recentUpdates.map((u) => (
@@ -171,11 +185,11 @@ export function CityPulseBrief({
                 key={u.id}
                 type="button"
                 onClick={() => onFocusIssue(u.issue_id)}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900/80 px-2 py-0.5 text-[11px] text-zinc-400 transition hover:border-zinc-700 hover:text-zinc-200"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-stone-200 bg-stone-50 px-2.5 py-1 text-[11px] text-stone-600 transition hover:border-emerald-200 hover:bg-emerald-50/60 hover:text-stone-900"
               >
-                <span className="font-medium text-zinc-200">{u.author_name}</span>
-                <span className="max-w-[170px] truncate">{u.note}</span>
-                <span className="font-mono text-[10px] text-zinc-500">
+                <span className="font-semibold text-stone-800">{u.author_name}</span>
+                <span className="max-w-[175px] truncate">{u.note}</span>
+                <span className="text-[10px] text-stone-400">
                   {timeAgo(u.created_at)}
                 </span>
               </button>

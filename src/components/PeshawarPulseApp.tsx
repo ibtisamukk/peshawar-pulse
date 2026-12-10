@@ -44,13 +44,13 @@ interface LiveToast {
 }
 
 function getDisplayName(user: User | null): string {
-  if (!user) return "Peshawar Resident";
+  if (!user) return "Peshawar Neighbor";
   const metaName =
     (user.user_metadata?.full_name as string | undefined) ||
     (user.user_metadata?.name as string | undefined);
   if (metaName && metaName.trim()) return metaName.trim();
   if (user.email) return user.email.split("@")[0];
-  return `Resident #${user.id.slice(0, 4).toUpperCase()}`;
+  return `Neighbor #${user.id.slice(0, 4).toUpperCase()}`;
 }
 
 export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
@@ -69,8 +69,11 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<"priority" | "newest">("priority");
 
-  // Modals & drawers
-  const [selectedIssueId, setSelectedIssueId] = useState<string | null>(null);
+  // Map pin focus vs full drawer open
+  const [mapFocusIssueId, setMapFocusIssueId] = useState<string | null>(null);
+  const [drawerIssueId, setDrawerIssueId] = useState<string | null>(null);
+
+  // Modals
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [reportLocation, setReportLocation] = useState<{
     lat: number;
@@ -94,20 +97,21 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
     const params = new URLSearchParams(window.location.search);
     const linkedId = params.get("issue");
     if (linkedId) {
-      setSelectedIssueId(linkedId);
+      setDrawerIssueId(linkedId);
+      setMapFocusIssueId(linkedId);
     }
   }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
-    if (selectedIssueId) {
-      url.searchParams.set("issue", selectedIssueId);
+    if (drawerIssueId) {
+      url.searchParams.set("issue", drawerIssueId);
     } else {
       url.searchParams.delete("issue");
     }
     window.history.replaceState({}, "", url.toString());
-  }, [selectedIssueId]);
+  }, [drawerIssueId]);
 
   const pushToast = useCallback(
     (message: string, tone: LiveToast["tone"] = "emerald") => {
@@ -264,6 +268,27 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
     };
   }, [configured, flashIssue, loadUserConfirmations, pushToast, refreshIssues]);
 
+  // Frictionless guest session helper so 1-tap Still Happening works immediately
+  const ensureGuestSession = useCallback(async (): Promise<User | null> => {
+    if (user) return user;
+    const supabase = createClient();
+    const { data: existing } = await supabase.auth.getUser();
+    if (existing.user) {
+      setUser(existing.user);
+      return existing.user;
+    }
+    const guestName = `Neighbor #${Math.floor(100 + Math.random() * 900)}`;
+    const { data: anonData, error: anonError } =
+      await supabase.auth.signInAnonymously({
+        options: { data: { full_name: guestName } },
+      });
+    if (anonError || !anonData.user) {
+      return null;
+    }
+    setUser(anonData.user);
+    return anonData.user;
+  }, [user]);
+
   const executeToggleConfirm = useCallback(
     async (issue: Issue, activeUser: User) => {
       const supabase = createClient();
@@ -355,7 +380,7 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
         flashIssue(issue.id);
       } catch (err) {
         pushToast(
-          err instanceof Error ? err.message : "Could not change issue status",
+          err instanceof Error ? err.message : "Could not update issue status",
           "rose"
         );
       } finally {
@@ -398,37 +423,32 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
   }
 
   function handleOpenReport(location?: { lat: number; lng: number; area: string } | null) {
-    if (!user) {
-      requireAuthFor(
-        { type: "report", location: location ?? null },
-        "Sign in with 1 click to report a local problem in Peshawar."
-      );
-      return;
-    }
     setReportLocation(location ?? null);
     setReportModalOpen(true);
   }
 
-  function handleToggleConfirm(issue: Issue) {
-    if (!user) {
+  async function handleToggleConfirm(issue: Issue) {
+    const activeUser = await ensureGuestSession();
+    if (!activeUser) {
       requireAuthFor(
         { type: "confirm", issue },
-        `Sign in with 1 click to confirm "${issue.title}" is still happening.`
+        `Sign in quickly to confirm "${issue.title}" is still happening.`
       );
       return;
     }
-    executeToggleConfirm(issue, user);
+    executeToggleConfirm(issue, activeUser);
   }
 
-  function handleToggleStatus(issue: Issue, note?: string) {
-    if (!user) {
+  async function handleToggleStatus(issue: Issue, note?: string) {
+    const activeUser = await ensureGuestSession();
+    if (!activeUser) {
       requireAuthFor(
         { type: "status", issue },
-        "Sign in with 1 click to update this issue's status."
+        "Sign in quickly to mark this issue resolved or reopened."
       );
       return;
     }
-    executeToggleStatus(issue, user, note);
+    executeToggleStatus(issue, activeUser, note);
   }
 
   async function handleSignOut() {
@@ -507,71 +527,76 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
     });
   }, [issues, selectedArea, selectedCategory, statusTab]);
 
-  const selectedIssue = useMemo(
-    () => issues.find((i) => i.id === selectedIssueId) ?? null,
-    [issues, selectedIssueId]
+  const mapSelectedIssue = useMemo(
+    () => issues.find((i) => i.id === mapFocusIssueId) ?? null,
+    [issues, mapFocusIssueId]
+  );
+
+  const drawerIssue = useMemo(
+    () => issues.find((i) => i.id === drawerIssueId) ?? null,
+    [issues, drawerIssueId]
   );
 
   return (
-    <div className="min-h-screen bg-zinc-950 pb-24 text-zinc-50 sm:pb-12">
-      {/* Clean shadcn Top Navigation */}
-      <header className="sticky top-0 z-40 border-b border-zinc-800/90 bg-zinc-950/90 backdrop-blur-md">
+    <div className="min-h-screen bg-[#f8f9f7] pb-24 text-stone-900 sm:pb-12">
+      {/* Warm Daylight Navbar */}
+      <header className="sticky top-0 z-40 border-b border-stone-200/90 bg-white/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-emerald-400">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
               <Radio className="h-4 w-4" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-base font-semibold tracking-tight text-zinc-50 sm:text-lg">
+                <h1 className="text-base font-bold tracking-tight text-stone-900 sm:text-lg">
                   Peshawar Pulse
                 </h1>
-                <span className="hidden rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-zinc-400 sm:inline-block">
-                  Live Civic Map
+                <span className="hidden rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 sm:inline-block">
+                  Community Map
                 </span>
               </div>
-              <p className="hidden text-xs text-zinc-400 sm:block">
-                Report local problems and verify what&apos;s still happening in real time.
+              <p className="hidden text-xs text-stone-500 sm:block">
+                Report local problems and verify what&apos;s still happening together.
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
             <div
-              className="hidden items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/70 px-2.5 py-1.5 text-xs md:flex"
-              title="Live residents connected via Supabase Realtime Presence"
+              className="hidden items-center gap-1.5 rounded-full border border-stone-200 bg-stone-50 px-3 py-1.5 text-xs md:flex"
+              title="Neighbors viewing Peshawar Pulse right now"
             >
               <span
                 className={`h-2 w-2 rounded-full ${
                   realtimeConnected ? "bg-emerald-500" : "bg-amber-500"
                 }`}
               />
-              <Users className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="font-mono font-medium tabular-nums text-zinc-200">
+              <Users className="h-3.5 w-3.5 text-stone-500" />
+              <span className="font-semibold tabular-nums text-stone-800">
                 {onlineCount}
               </span>
-              <span className="text-zinc-500">online</span>
+              <span className="text-stone-500">online</span>
             </div>
 
             <button
               type="button"
               onClick={() => setQrModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100 sm:px-3 sm:py-2"
-              title="Show QR code for audience"
+              className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 sm:py-2"
+              title="Share QR code with neighbors or audience"
             >
-              <QrCode className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="hidden sm:inline">Live QR</span>
+              <QrCode className="h-3.5 w-3.5 text-emerald-600" />
+              <span className="hidden sm:inline">Share QR</span>
             </button>
 
             {user ? (
-              <div className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 pl-2.5 pr-1 py-1 text-xs">
-                <span className="max-w-[96px] truncate font-medium text-zinc-200 sm:max-w-[130px]">
+              <div className="flex items-center gap-1 rounded-full border border-stone-200 bg-stone-50 pl-3 pr-1.5 py-1 text-xs">
+                <span className="max-w-[96px] truncate font-medium text-stone-700 sm:max-w-[130px]">
                   {getDisplayName(user)}
                 </span>
                 <button
                   type="button"
                   onClick={handleSignOut}
-                  className="rounded p-1 text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100"
+                  className="rounded-full p-1 text-stone-400 transition hover:bg-stone-200/70 hover:text-stone-800"
                   title="Sign out"
                 >
                   <LogOut className="h-3.5 w-3.5" />
@@ -585,40 +610,40 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
                   setAuthReason(undefined);
                   setAuthModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-700 hover:bg-zinc-800 sm:py-2"
+                className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 sm:py-2"
               >
-                <LogIn className="h-3.5 w-3.5 text-zinc-400" />
-                <span>Sign In</span>
+                <LogIn className="h-3.5 w-3.5 text-stone-500" />
+                <span>Sign in</span>
               </button>
             )}
 
             <button
               type="button"
               onClick={() => handleOpenReport(null)}
-              className="hidden items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400 active:scale-[0.98] sm:inline-flex"
+              className="hidden items-center gap-1.5 rounded-full bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700 active:scale-[0.98] sm:inline-flex"
             >
               <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-              <span>Report Issue</span>
+              <span>Report issue</span>
             </button>
           </div>
         </div>
       </header>
 
-      {/* Subtle Realtime Notifications */}
+      {/* Friendly Toast Notifications */}
       {toasts.length > 0 && (
-        <div className="pointer-events-none fixed bottom-20 right-4 z-50 flex max-w-xs flex-col gap-2 sm:bottom-4 sm:max-w-sm">
+        <div className="pointer-events-none fixed bottom-20 right-4 z-50 flex max-w-xs flex-col gap-2 sm:bottom-5 sm:max-w-sm">
           {toasts.map((t) => (
             <div
               key={t.id}
-              className="flex items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-900/95 px-3.5 py-2.5 text-xs font-medium text-zinc-100 shadow-lg backdrop-blur"
+              className="flex items-center gap-2 rounded-xl border border-stone-200 bg-white/95 px-3.5 py-2.5 text-xs font-medium text-stone-800 shadow-lg backdrop-blur"
             >
               <span
                 className={`h-2 w-2 shrink-0 rounded-full ${
                   t.tone === "amber"
-                    ? "bg-amber-400"
+                    ? "bg-amber-500"
                     : t.tone === "rose"
-                      ? "bg-rose-400"
-                      : "bg-emerald-400"
+                      ? "bg-rose-500"
+                      : "bg-emerald-600"
                 }`}
               />
               <span className="line-clamp-2">{t.message}</span>
@@ -629,94 +654,113 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
 
       <main className="mx-auto max-w-7xl space-y-5 px-4 pt-5 sm:px-6">
         {!configured && (
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-200">
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
             Configure <code>NEXT_PUBLIC_SUPABASE_URL</code> and{" "}
             <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> to connect Supabase.
           </div>
         )}
 
-        {/* Edge Brief + Realtime Activity Strip */}
+        {/* Welcoming Community Snapshot + Activity Strip */}
         <CityPulseBrief
           refreshSignal={edgeRefreshSignal}
-          onFocusIssue={(id) => setSelectedIssueId(id)}
+          onFocusIssue={(id) => {
+            setMapFocusIssueId(id);
+            setDrawerIssueId(id);
+          }}
         />
 
-        {/* Clean 4-Card shadcn Metric Strip */}
+        {/* Clean Summary Pills */}
         <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
-            <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
-              <span>Active Issues</span>
-              <Activity className="h-4 w-4 text-zinc-500" />
+          <div className="flex items-center gap-3.5 rounded-2xl border border-stone-200/90 bg-white p-4 shadow-xs">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+              <Activity className="h-5 w-5" />
             </div>
-            <p className="mt-2 font-mono text-2xl font-semibold tracking-tight tabular-nums text-zinc-50">
-              {stats.activeCount}
-            </p>
-            <p className="mt-0.5 text-xs text-zinc-500">Live across Peshawar</p>
+            <div>
+              <p className="text-xs font-medium text-stone-500">Active reports</p>
+              <p className="text-xl font-bold tabular-nums text-stone-900">
+                {stats.activeCount}
+              </p>
+            </div>
           </div>
 
-          <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
-            <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
-              <span>Verifications</span>
-              <Flame className="h-4 w-4 text-amber-400" />
+          <div className="flex items-center gap-3.5 rounded-2xl border border-stone-200/90 bg-white p-4 shadow-xs">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+              <Flame className="h-5 w-5" />
             </div>
-            <p className="mt-2 font-mono text-2xl font-semibold tracking-tight tabular-nums text-zinc-50">
-              {stats.totalConfirmations}
-            </p>
-            <p className="mt-0.5 text-xs text-zinc-500">&ldquo;Still happening&rdquo; votes</p>
+            <div>
+              <p className="text-xs font-medium text-stone-500">
+                Neighbor confirmations
+              </p>
+              <p className="text-xl font-bold tabular-nums text-stone-900">
+                {stats.totalConfirmations}
+              </p>
+            </div>
           </div>
 
-          <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
-            <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
-              <span>Verified Hotspots</span>
-              <ShieldAlert className="h-4 w-4 text-rose-400" />
+          <div className="flex items-center gap-3.5 rounded-2xl border border-stone-200/90 bg-white p-4 shadow-xs">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+              <ShieldAlert className="h-5 w-5" />
             </div>
-            <p className="mt-2 font-mono text-2xl font-semibold tracking-tight tabular-nums text-zinc-50">
-              {stats.criticalCount}
-            </p>
-            <p className="mt-0.5 text-xs text-zinc-500">3+ confirmations</p>
+            <div>
+              <p className="text-xs font-medium text-stone-500">
+                Confirmed hotspots
+              </p>
+              <p className="text-xl font-bold tabular-nums text-stone-900">
+                {stats.criticalCount}
+              </p>
+            </div>
           </div>
 
-          <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
-            <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
-              <span>Resolved</span>
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+          <div className="flex items-center gap-3.5 rounded-2xl border border-stone-200/90 bg-white p-4 shadow-xs">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+              <CheckCircle2 className="h-5 w-5" />
             </div>
-            <p className="mt-2 font-mono text-2xl font-semibold tracking-tight tabular-nums text-zinc-50">
-              {stats.resolvedCount}
-            </p>
-            <p className="mt-0.5 text-xs text-zinc-500">Marked fixed</p>
+            <div>
+              <p className="text-xs font-medium text-stone-500">
+                Resolved together
+              </p>
+              <p className="text-xl font-bold tabular-nums text-stone-900">
+                {stats.resolvedCount}
+              </p>
+            </div>
           </div>
         </section>
 
-        {/* Responsive Main Layout: Map + Neighborhoods (Left) | Issue Feed (Right) */}
+        {/* Main Responsive Grid: Map + Trending Neighborhoods | Priority Feed */}
         <section className="grid items-start gap-6 lg:grid-cols-12">
           {/* Left Column */}
           <div className="space-y-4 lg:col-span-7">
             <PeshawarMap
               issues={mapIssues}
-              selectedIssueId={selectedIssueId}
+              selectedIssue={mapSelectedIssue}
               selectedArea={selectedArea}
-              onSelectIssue={(issue) => setSelectedIssueId(issue.id)}
+              confirmedIds={confirmedIds}
+              busyIssueIds={busyIssueIds}
+              onSelectIssue={(issue) => setMapFocusIssueId(issue?.id ?? null)}
+              onOpenDetail={(issue) => setDrawerIssueId(issue.id)}
+              onToggleConfirm={handleToggleConfirm}
               onSelectArea={setSelectedArea}
               onQuickReportAtLocation={(coords) => handleOpenReport(coords)}
               recentlyUpdatedIds={recentlyUpdatedIds}
             />
 
-            {/* Trending Neighborhoods */}
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
+            {/* Top Affected Neighborhoods */}
+            <div className="rounded-2xl border border-stone-200/90 bg-white p-4 shadow-xs">
               <div className="mb-3 flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <TrendingUp className="h-4 w-4 text-zinc-400" />
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
-                    Top Affected Areas
+                  <TrendingUp className="h-4 w-4 text-emerald-600" />
+                  <h2 className="text-sm font-semibold text-stone-900">
+                    Most Active Neighborhoods
                   </h2>
                 </div>
-                <span className="text-xs text-zinc-500">By confirmations</span>
+                <span className="text-xs text-stone-500">
+                  Ranked by neighbor confirmations
+                </span>
               </div>
 
               {stats.topAreas.length === 0 ? (
-                <p className="text-xs text-zinc-500">
-                  No active hotspots yet.
+                <p className="text-xs text-stone-500">
+                  No active hotspots reported yet.
                 </p>
               ) : (
                 <div className="grid gap-2.5 sm:grid-cols-2">
@@ -734,31 +778,31 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
                         onClick={() =>
                           setSelectedArea(isActive ? null : item.area)
                         }
-                        className={`rounded-lg border p-3 text-left transition ${
+                        className={`rounded-xl border p-3 text-left transition ${
                           isActive
-                            ? "border-emerald-500/50 bg-emerald-500/10"
-                            : "border-zinc-800 bg-zinc-950/60 hover:border-zinc-700"
+                            ? "border-emerald-500 bg-emerald-50/70"
+                            : "border-stone-200 bg-stone-50/70 hover:border-stone-300 hover:bg-stone-50"
                         }`}
                       >
                         <div className="flex items-center justify-between text-xs">
-                          <span className="inline-flex items-center gap-1.5 font-medium text-zinc-100">
-                            <span className="font-mono text-[11px] text-zinc-500">
-                              0{idx + 1}
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-stone-900">
+                            <span className="text-[11px] font-bold text-emerald-700">
+                              #{idx + 1}
                             </span>
-                            <MapPin className="h-3 w-3 text-zinc-400" />
+                            <MapPin className="h-3 w-3 text-stone-400" />
                             {item.area}
                           </span>
-                          <span className="font-mono text-[11px] text-zinc-300">
-                            {item.confirmations} verified
+                          <span className="font-semibold text-amber-700">
+                            {item.confirmations} confirmed
                           </span>
                         </div>
-                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-stone-200">
                           <div
-                            className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+                            className="h-full rounded-full bg-emerald-600 transition-all duration-500"
                             style={{ width: `${widthPct}%` }}
                           />
                         </div>
-                        <p className="mt-1.5 text-[11px] text-zinc-500">
+                        <p className="mt-1.5 text-[11px] text-stone-500">
                           {item.active} active{" "}
                           {item.active === 1 ? "report" : "reports"}
                         </p>
@@ -770,11 +814,11 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
             </div>
           </div>
 
-          {/* Right Column: Priority Feed */}
+          {/* Right Column: Community Priority Feed */}
           <div className="flex flex-col space-y-3 lg:col-span-5">
-            <div className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3.5">
+            <div className="space-y-3 rounded-2xl border border-stone-200/90 bg-white p-3.5 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex rounded-lg border border-zinc-800 bg-zinc-950 p-1">
+                <div className="inline-flex rounded-full bg-stone-100 p-1">
                   {(
                     [
                       { id: "active", label: `Active (${stats.activeCount})` },
@@ -786,10 +830,10 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
                       key={tab.id}
                       type="button"
                       onClick={() => setStatusTab(tab.id)}
-                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                      className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
                         statusTab === tab.id
-                          ? "bg-zinc-800 text-zinc-100"
-                          : "text-zinc-400 hover:text-zinc-200"
+                          ? "bg-white text-stone-900 shadow-2xs"
+                          : "text-stone-500 hover:text-stone-800"
                       }`}
                     >
                       {tab.label}
@@ -800,22 +844,22 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as "priority" | "newest")}
-                  className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs font-medium text-zinc-300 focus:border-emerald-500 focus:outline-none"
+                  className="rounded-full border border-stone-200 bg-stone-50 px-3 py-1.5 text-xs font-medium text-stone-700 focus:border-emerald-600 focus:outline-none"
                   aria-label="Sort issues"
                 >
-                  <option value="priority">Most Verified</option>
-                  <option value="newest">Newest First</option>
+                  <option value="priority">Most confirmed</option>
+                  <option value="newest">Newest first</option>
                 </select>
               </div>
 
               <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-400" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search area, street, or issue..."
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-950 py-2 pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
+                  placeholder="Search University Town, Hayatabad, potholes..."
+                  className="w-full rounded-xl border border-stone-200 bg-stone-50/70 py-2 pl-9 pr-3 text-xs text-stone-900 placeholder:text-stone-400 focus:border-emerald-600 focus:bg-white focus:outline-none"
                 />
               </div>
 
@@ -823,13 +867,13 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
                 <button
                   type="button"
                   onClick={() => setSelectedCategory("all")}
-                  className={`shrink-0 rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                  className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold transition ${
                     selectedCategory === "all"
-                      ? "bg-zinc-100 text-zinc-950"
-                      : "border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200"
+                      ? "bg-stone-900 text-white"
+                      : "border border-stone-200 bg-white text-stone-600 hover:bg-stone-50"
                   }`}
                 >
-                  All Types
+                  All types
                 </button>
                 {CATEGORIES.map((cat) => {
                   const active = selectedCategory === cat.id;
@@ -840,10 +884,10 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
                       onClick={() =>
                         setSelectedCategory(active ? "all" : cat.id)
                       }
-                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition ${
                         active
-                          ? "border-zinc-100 bg-zinc-100 text-zinc-950"
-                          : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                          ? "border-stone-900 bg-stone-900 text-white"
+                          : "border-stone-200 bg-white text-stone-600 hover:border-stone-300 hover:bg-stone-50"
                       }`}
                     >
                       <span
@@ -859,20 +903,20 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
 
             <div className="space-y-3 lg:max-h-[720px] lg:overflow-y-auto lg:pr-1">
               {filteredIssues.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-900/30 p-8 text-center">
-                  <p className="text-sm font-medium text-zinc-200">
-                    No matching reports found
+                <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-8 text-center">
+                  <p className="text-sm font-semibold text-stone-800">
+                    No matching reports right now
                   </p>
-                  <p className="mt-1 text-xs text-zinc-500">
-                    Adjust your filters or submit a new report.
+                  <p className="mt-1 text-xs text-stone-500">
+                    Clear your filters or add a new report from your neighborhood.
                   </p>
                   <button
                     type="button"
                     onClick={() => handleOpenReport(null)}
-                    className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-zinc-950 hover:bg-emerald-400"
+                    className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    Report Issue
+                    Report issue
                   </button>
                 </div>
               ) : (
@@ -888,10 +932,15 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
                     isConfirmedByMe={confirmedIds.has(issue.id)}
                     isBusy={busyIssueIds.has(issue.id)}
                     isHighlighted={recentlyUpdatedIds.has(issue.id)}
-                    isSelected={selectedIssueId === issue.id}
+                    isSelected={
+                      drawerIssueId === issue.id || mapFocusIssueId === issue.id
+                    }
                     onToggleConfirm={handleToggleConfirm}
                     onToggleStatus={(i) => handleToggleStatus(i)}
-                    onOpenDetail={(i) => setSelectedIssueId(i.id)}
+                    onOpenDetail={(i) => {
+                      setMapFocusIssueId(i.id);
+                      setDrawerIssueId(i.id);
+                    }}
                   />
                 ))
               )}
@@ -899,45 +948,45 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
           </div>
         </section>
 
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/80 pt-5 text-xs text-zinc-500">
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-200 pt-5 text-xs text-stone-500">
           <span>
-            <span className="font-medium text-zinc-300">Peshawar Pulse</span> ·
-            Supabase Builder Day Peshawar
+            <strong className="font-semibold text-stone-700">
+              Peshawar Pulse
+            </strong>{" "}
+            · Community Civic Intelligence for Peshawar
           </span>
-          <span className="font-mono text-[11px] text-zinc-500">
-            Postgres · Realtime · Auth · Storage · Edge Functions
+          <span className="text-[11px] text-stone-400">
+            Powered by Supabase Database · Realtime · Auth · Storage · Edge Functions
           </span>
         </footer>
       </main>
 
-      {/* Mobile Bottom Action Bar */}
-      <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-2 border-t border-zinc-800 bg-zinc-950/95 px-4 py-2.5 backdrop-blur-md sm:hidden">
+      {/* Bright Mobile Bottom Bar */}
+      <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-2 border-t border-stone-200 bg-white/95 px-4 py-2.5 shadow-lg backdrop-blur-md sm:hidden">
         <button
           type="button"
           onClick={() => setQrModalOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-200"
+          className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-stone-50 px-3 py-2 text-xs font-semibold text-stone-700"
         >
-          <QrCode className="h-4 w-4 text-zinc-400" />
+          <QrCode className="h-4 w-4 text-emerald-600" />
           <span>QR</span>
         </button>
-        <div className="flex items-center gap-1.5 text-xs text-zinc-400">
+        <div className="flex items-center gap-1.5 text-xs text-stone-500">
           <span
             className={`h-2 w-2 rounded-full ${
               realtimeConnected ? "bg-emerald-500" : "bg-amber-500"
             }`}
           />
-          <span className="font-mono font-semibold text-zinc-100">
-            {onlineCount}
-          </span>
+          <span className="font-semibold text-stone-800">{onlineCount}</span>
           <span>online</span>
         </div>
         <button
           type="button"
           onClick={() => handleOpenReport(null)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950"
+          className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-xs"
         >
           <Plus className="h-4 w-4 stroke-[2.5]" />
-          <span>Report Issue</span>
+          <span>Report issue</span>
         </button>
       </div>
 
@@ -953,11 +1002,11 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
             prev.some((i) => i.id === created.id) ? prev : [created, ...prev]
           );
           setConfirmedIds((prev) => new Set(prev).add(created.id));
-          setSelectedIssueId(created.id);
+          setMapFocusIssueId(created.id);
+          setDrawerIssueId(created.id);
           flashIssue(created.id);
         }}
         onRequireAuth={(reason) => {
-          setReportModalOpen(false);
           requireAuthFor({ type: "report", location: reportLocation }, reason);
         }}
       />
@@ -970,18 +1019,23 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
       />
 
       <IssueDetailDrawer
-        issue={selectedIssue}
+        issue={drawerIssue}
         userId={user?.id ?? null}
         userName={getDisplayName(user)}
-        isConfirmedByMe={selectedIssue ? confirmedIds.has(selectedIssue.id) : false}
-        isBusy={selectedIssue ? busyIssueIds.has(selectedIssue.id) : false}
-        onClose={() => setSelectedIssueId(null)}
+        isConfirmedByMe={drawerIssue ? confirmedIds.has(drawerIssue.id) : false}
+        isBusy={drawerIssue ? busyIssueIds.has(drawerIssue.id) : false}
+        onClose={() => setDrawerIssueId(null)}
         onToggleConfirm={handleToggleConfirm}
         onToggleStatus={handleToggleStatus}
-        onRequireAuth={(reason) => {
-          pendingActionRef.current = null;
-          setAuthReason(reason);
-          setAuthModalOpen(true);
+        onEnsureSession={async () => {
+          const activeUser = await ensureGuestSession();
+          if (!activeUser) {
+            pendingActionRef.current = null;
+            setAuthReason("Sign in quickly to post a live update.");
+            setAuthModalOpen(true);
+            return null;
+          }
+          return { id: activeUser.id, name: getDisplayName(activeUser) };
         }}
       />
 

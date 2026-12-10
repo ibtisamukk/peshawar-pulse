@@ -76,6 +76,7 @@ export function ReportIssueModal({
   const [area, setArea] = useState(PESHAWAR_NEIGHBORHOODS[2].name);
   const [locationDetail, setLocationDetail] = useState("");
   const [description, setDescription] = useState("");
+  const [guestName, setGuestName] = useState("");
   const [customCoords, setCustomCoords] = useState<{
     lat: number;
     lng: number;
@@ -117,21 +118,38 @@ export function ReportIssueModal({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!userId) {
-      onRequireAuth("Sign in to publish a live report to Peshawar Pulse.");
-      return;
-    }
-
     setError(null);
     setSubmitting(true);
 
     try {
       const supabase = createClient();
+      let activeUid = userId;
+      let activeReporterName = userName;
+
+      // Seamless 1-step guest auth if visitor hasn't signed in yet
+      if (!activeUid) {
+        const chosenName =
+          guestName.trim() ||
+          `Neighbor #${Math.floor(100 + Math.random() * 900)}`;
+        const { data: anonData, error: anonError } =
+          await supabase.auth.signInAnonymously({
+            options: { data: { full_name: chosenName } },
+          });
+        if (anonError || !anonData.user) {
+          setSubmitting(false);
+          onClose();
+          onRequireAuth("Sign in quickly to publish your Peshawar report.");
+          return;
+        }
+        activeUid = anonData.user.id;
+        activeReporterName = chosenName;
+      }
+
       let photoUrl: string | null = null;
 
       if (photoFile) {
         const ext = photoFile.name.split(".").pop()?.toLowerCase() || "jpg";
-        const filePath = `${userId}/${Date.now()}-${Math.random()
+        const filePath = `${activeUid}/${Date.now()}-${Math.random()
           .toString(36)
           .slice(2, 8)}.${ext}`;
 
@@ -174,8 +192,8 @@ export function ReportIssueModal({
           lat,
           lng,
           photo_url: photoUrl,
-          reporter_id: userId,
-          reporter_name: userName,
+          reporter_id: activeUid,
+          reporter_name: activeReporterName,
         })
         .select("*")
         .single();
@@ -199,41 +217,41 @@ export function ReportIssueModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/40 p-4 backdrop-blur-xs"
       onClick={onClose}
     >
       <div
-        className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950 p-6 shadow-2xl"
+        className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-stone-200 bg-white p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <button
           type="button"
           onClick={onClose}
-          className="absolute right-4 top-4 rounded-md p-1 text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100"
+          className="absolute right-4 top-4 rounded-lg p-1 text-stone-400 transition hover:bg-stone-100 hover:text-stone-700"
           aria-label="Close report dialog"
         >
           <X className="h-4 w-4" />
         </button>
 
         <div className="mb-4">
-          <h2 className="text-lg font-semibold text-zinc-50">
+          <h2 className="text-lg font-bold text-stone-900">
             Report a Local Issue
           </h2>
-          <p className="mt-1 text-xs text-zinc-400">
-            Appears instantly across Peshawar so nearby residents can confirm if
-            it is still happening.
+          <p className="mt-1 text-xs text-stone-500">
+            Share what is happening in your area so neighbors can verify and
+            surface it quickly.
           </p>
         </div>
 
         {/* Quick Examples */}
         <div className="mb-4 flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] text-zinc-500">Examples:</span>
+          <span className="text-[11px] font-medium text-stone-500">Quick fill:</span>
           {QUICK_PRESETS.map((preset) => (
             <button
               key={preset.label}
               type="button"
               onClick={() => applyPreset(preset)}
-              className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100"
+              className="rounded-full border border-stone-200 bg-stone-50 px-2.5 py-1 text-[11px] font-medium text-stone-700 transition hover:border-stone-300 hover:bg-stone-100"
             >
               {preset.label}
             </button>
@@ -242,8 +260,8 @@ export function ReportIssueModal({
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-              Category
+            <label className="mb-1.5 block text-xs font-semibold text-stone-700">
+              What type of issue is this?
             </label>
             <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
               {CATEGORIES.map((cat) => {
@@ -253,10 +271,10 @@ export function ReportIssueModal({
                     key={cat.id}
                     type="button"
                     onClick={() => setCategory(cat.id)}
-                    className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition ${
+                    className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium transition ${
                       active
-                        ? "border-emerald-500/60 bg-emerald-500/10 text-emerald-300"
-                        : "border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                        ? "border-emerald-500 bg-emerald-50 text-emerald-800 ring-1 ring-emerald-500/20"
+                        : "border-stone-200 bg-white text-stone-600 hover:border-stone-300 hover:bg-stone-50"
                     }`}
                   >
                     <CategoryIcon category={cat.id} className="h-3.5 w-3.5 shrink-0" />
@@ -268,8 +286,8 @@ export function ReportIssueModal({
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-zinc-300">
-              Issue title
+            <label className="mb-1 block text-xs font-semibold text-stone-700">
+              What&apos;s happening?
             </label>
             <input
               type="text"
@@ -279,13 +297,13 @@ export function ReportIssueModal({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Broken water pipe flooding street in Hayatabad Phase 4"
-              className="w-full rounded-lg border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
+              className="w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-emerald-600 focus:outline-none"
             />
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-300">
+              <label className="mb-1 block text-xs font-semibold text-stone-700">
                 Peshawar Area
               </label>
               <select
@@ -294,7 +312,7 @@ export function ReportIssueModal({
                   setArea(e.target.value);
                   setCustomCoords(null);
                 }}
-                className="w-full rounded-lg border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-sm text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm text-stone-900 focus:border-emerald-600 focus:outline-none"
               >
                 {PESHAWAR_NEIGHBORHOODS.map((n) => (
                   <option key={n.name} value={n.name}>
@@ -304,7 +322,7 @@ export function ReportIssueModal({
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-300">
+              <label className="mb-1 block text-xs font-semibold text-stone-700">
                 Landmark (optional)
               </label>
               <input
@@ -313,38 +331,54 @@ export function ReportIssueModal({
                 value={locationDetail}
                 onChange={(e) => setLocationDetail(e.target.value)}
                 placeholder="e.g. Near BRT Station #12"
-                className="w-full rounded-lg border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
+                className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-emerald-600 focus:outline-none"
               />
             </div>
           </div>
 
           {customCoords && (
-            <div className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-300">
-              <MapPin className="h-3.5 w-3.5 text-emerald-400" />
-              Map pin: {customCoords.lat}, {customCoords.lng}
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">
+              <MapPin className="h-3.5 w-3.5" />
+              Pinned from map ({customCoords.lat}, {customCoords.lng})
             </div>
           )}
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-zinc-300">
-              Details (optional)
+            <label className="mb-1 block text-xs font-semibold text-stone-700">
+              Additional details (optional)
             </label>
             <textarea
               rows={2}
               maxLength={600}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="How severe is the issue?"
-              className="w-full rounded-lg border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
+              placeholder="How severe is it? When did it start?"
+              className="w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-sm text-stone-900 placeholder:text-stone-400 focus:border-emerald-600 focus:outline-none"
             />
           </div>
 
+          {!userId && (
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-stone-700">
+                Your name (optional)
+              </label>
+              <input
+                type="text"
+                maxLength={60}
+                value={guestName}
+                onChange={(e) => setGuestName(e.target.value)}
+                placeholder="e.g. Bilal · University Town"
+                className="w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-sm text-stone-900 placeholder:text-stone-400 focus:border-emerald-600 focus:outline-none"
+              />
+            </div>
+          )}
+
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-300">
+            <label className="mb-1.5 block text-xs font-semibold text-stone-700">
               Photo proof (optional)
             </label>
             {photoPreview ? (
-              <div className="relative overflow-hidden rounded-lg border border-zinc-800 bg-zinc-900">
+              <div className="relative overflow-hidden rounded-xl border border-stone-200 bg-stone-50">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={photoPreview}
@@ -357,16 +391,16 @@ export function ReportIssueModal({
                     setPhotoFile(null);
                     setPhotoPreview(null);
                   }}
-                  className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-md bg-zinc-950/90 px-2 py-1 text-xs font-medium text-rose-300 hover:bg-zinc-900"
+                  className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-lg bg-white/95 px-2.5 py-1 text-xs font-semibold text-rose-600 shadow-sm hover:bg-white"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   Remove
                 </button>
               </div>
             ) : (
-              <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-800 bg-zinc-900/40 px-4 py-3.5 text-xs text-zinc-400 transition hover:border-zinc-700 hover:text-zinc-200">
-                <Camera className="h-4 w-4 text-zinc-400" />
-                <span>Upload photo (JPG, PNG, WebP · max 5MB)</span>
+              <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-stone-300 bg-stone-50/60 px-4 py-3.5 text-xs font-medium text-stone-600 transition hover:border-emerald-500 hover:bg-emerald-50/40 hover:text-emerald-800">
+                <Camera className="h-4 w-4 text-emerald-600" />
+                <span>Add photo from camera or device (max 5MB)</span>
                 <input
                   type="file"
                   accept="image/jpeg,image/png,image/webp,image/gif"
@@ -378,7 +412,7 @@ export function ReportIssueModal({
           </div>
 
           {error && (
-            <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+            <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
               {error}
             </p>
           )}
@@ -387,14 +421,14 @@ export function ReportIssueModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-zinc-800 px-4 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-900"
+              className="rounded-full border border-stone-200 px-4 py-2 text-xs font-semibold text-stone-600 hover:bg-stone-100"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-full bg-emerald-600 px-5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-60"
             >
               {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               <span>{submitting ? "Publishing..." : "Publish Report"}</span>

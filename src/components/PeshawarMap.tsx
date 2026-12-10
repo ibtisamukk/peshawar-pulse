@@ -1,7 +1,15 @@
 "use client";
 
 import { useState, type MouseEvent } from "react";
-import { Check, Crosshair, MapPin, Sparkles } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  Crosshair,
+  Flame,
+  MapPin,
+  Sparkles,
+  X,
+} from "lucide-react";
 import {
   PESHAWAR_NEIGHBORHOODS,
   findNearestNeighborhood,
@@ -13,9 +21,13 @@ import type { Issue } from "@/lib/types";
 
 interface PeshawarMapProps {
   issues: Issue[];
-  selectedIssueId: string | null;
+  selectedIssue: Issue | null;
   selectedArea: string | null;
-  onSelectIssue: (issue: Issue) => void;
+  confirmedIds: Set<string>;
+  busyIssueIds: Set<string>;
+  onSelectIssue: (issue: Issue | null) => void;
+  onOpenDetail: (issue: Issue) => void;
+  onToggleConfirm: (issue: Issue) => void;
   onSelectArea: (area: string | null) => void;
   onQuickReportAtLocation: (coords: {
     lat: number;
@@ -25,10 +37,16 @@ interface PeshawarMapProps {
   recentlyUpdatedIds: Set<string>;
 }
 
-const ROAD_ARTERIES: { name: string; points: [number, number][]; primary?: boolean }[] = [
+const ROAD_ARTERIES: {
+  name: string;
+  points: [number, number][];
+  brt?: boolean;
+  primary?: boolean;
+}[] = [
   {
-    name: "University Rd / GT Rd (BRT Spine)",
+    name: "University Rd / GT Rd (BRT Corridor)",
     primary: true,
+    brt: true,
     points: [
       [33.9912, 71.4485],
       [33.9998, 71.4805],
@@ -40,7 +58,7 @@ const ROAD_ARTERIES: { name: string; points: [number, number][]; primary?: boole
     ],
   },
   {
-    name: "Ring Road Orbital",
+    name: "Ring Road",
     primary: true,
     points: [
       [33.9912, 71.4485],
@@ -80,9 +98,13 @@ function buildPolyline(points: [number, number][]): string {
 
 export function PeshawarMap({
   issues,
-  selectedIssueId,
+  selectedIssue,
   selectedArea,
+  confirmedIds,
+  busyIssueIds,
   onSelectIssue,
+  onOpenDetail,
+  onToggleConfirm,
   onSelectArea,
   onQuickReportAtLocation,
   recentlyUpdatedIds,
@@ -91,9 +113,13 @@ export function PeshawarMap({
   const [pinDropMode, setPinDropMode] = useState(false);
 
   const activeIssues = issues.filter((i) => i.status === "active");
+  const previewCardIssue = selectedIssue || (!pinDropMode ? hoveredIssue : null);
 
   function handleCanvasClick(e: MouseEvent<HTMLDivElement>) {
-    if (!pinDropMode) return;
+    if (!pinDropMode) {
+      if (selectedIssue) onSelectIssue(null);
+      return;
+    }
     const rect = e.currentTarget.getBoundingClientRect();
     const xPct = ((e.clientX - rect.left) / rect.width) * 100;
     const yPct = ((e.clientY - rect.top) / rect.height) * 100;
@@ -108,16 +134,16 @@ export function PeshawarMap({
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/50">
-      {/* Map Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-950/60 px-4 py-2.5">
+    <div className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xs">
+      {/* Warm Daylight Map Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200/80 bg-white px-4 py-3">
         <div className="flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full bg-emerald-500" />
-          <span className="text-xs font-medium text-zinc-200">
-            Peshawar Live Map
+          <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" />
+          <span className="text-sm font-semibold text-stone-900">
+            Peshawar Neighborhood Map
           </span>
-          <span className="hidden font-mono text-[11px] text-zinc-500 sm:inline">
-            34.0151° N, 71.5249° E
+          <span className="hidden text-xs text-stone-500 sm:inline">
+            · Click a pin to verify or drop your own
           </span>
         </div>
 
@@ -126,7 +152,7 @@ export function PeshawarMap({
             <button
               type="button"
               onClick={() => onSelectArea(null)}
-              className="rounded-md border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs font-medium text-zinc-200 transition hover:bg-zinc-700"
+              className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 transition hover:bg-emerald-100"
             >
               {selectedArea} ×
             </button>
@@ -134,54 +160,76 @@ export function PeshawarMap({
           <button
             type="button"
             onClick={() => setPinDropMode((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
               pinDropMode
-                ? "border-emerald-500 bg-emerald-500 text-zinc-950"
-                : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100"
+                ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                : "border-stone-200 bg-stone-50 text-stone-700 hover:border-stone-300 hover:bg-stone-100"
             }`}
           >
             <Crosshair className="h-3.5 w-3.5" />
-            <span>{pinDropMode ? "Tap map to pin" : "Pin on map"}</span>
+            <span>{pinDropMode ? "Tap map to place pin" : "Drop a pin"}</span>
           </button>
         </div>
       </div>
 
-      {/* Clean Dark Vector Canvas */}
+      {/* Daylight Map Canvas (Warm Apple/Google Maps Feel) */}
       <div
         onClick={handleCanvasClick}
-        className={`relative aspect-[4/3] w-full select-none overflow-hidden bg-[#0b0c10] sm:aspect-[16/10] ${
+        className={`relative aspect-[4/3] w-full select-none overflow-hidden bg-[#eef2ee] sm:aspect-[16/10] ${
           pinDropMode ? "cursor-crosshair" : "cursor-default"
         }`}
         style={{
           backgroundImage:
-            "linear-gradient(to right, rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.03) 1px, transparent 1px)",
-          backgroundSize: "40px 40px",
+            "radial-gradient(circle at 22% 45%, rgba(167, 243, 208, 0.35) 0%, transparent 28%), radial-gradient(circle at 58% 46%, rgba(187, 247, 208, 0.32) 0%, transparent 22%), linear-gradient(to right, rgba(120,113,108,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(120,113,108,0.06) 1px, transparent 1px)",
+          backgroundSize: "100% 100%, 100% 100%, 44px 44px, 44px 44px",
         }}
       >
-        {/* Clean Peshawar Road Arteries SVG */}
+        {/* Clean Light Roads & BRT Spine */}
         <svg
           viewBox="0 0 100 100"
           preserveAspectRatio="none"
           className="pointer-events-none absolute inset-0 h-full w-full"
         >
+          {/* Soft road border casing */}
+          {ROAD_ARTERIES.map((road) => (
+            <polyline
+              key={`${road.name}-casing`}
+              points={buildPolyline(road.points)}
+              fill="none"
+              stroke="#d6d3d1"
+              strokeWidth={road.primary ? "1.65" : "1.1"}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ))}
+          {/* Clean white road surface */}
           {ROAD_ARTERIES.map((road) => (
             <polyline
               key={road.name}
               points={buildPolyline(road.points)}
               fill="none"
-              stroke={
-                road.primary
-                  ? "rgba(161, 161, 170, 0.22)"
-                  : "rgba(113, 113, 122, 0.16)"
-              }
-              strokeWidth={road.primary ? "0.7" : "0.45"}
+              stroke={road.brt ? "#ffffff" : "#fafaf9"}
+              strokeWidth={road.primary ? "1.1" : "0.7"}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ))}
+          {/* Subtle BRT Green Line along University Rd */}
+          {ROAD_ARTERIES.filter((r) => r.brt).map((road) => (
+            <polyline
+              key={`${road.name}-brt`}
+              points={buildPolyline(road.points)}
+              fill="none"
+              stroke="rgba(5, 150, 105, 0.35)"
+              strokeWidth="0.35"
+              strokeDasharray="1.2 1.2"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
           ))}
         </svg>
 
-        {/* Neighborhood Anchor Labels */}
+        {/* Neighborhood Labels */}
         {PESHAWAR_NEIGHBORHOODS.map((n) => {
           const { x, y } = projectToMap(n.lat, n.lng);
           const isSelected = selectedArea === n.name;
@@ -196,13 +244,13 @@ export function PeshawarMap({
               }}
               style={{ left: `${x}%`, top: `${y}%` }}
               className="absolute -translate-x-1/2 -translate-y-1/2"
-              title={`${n.name} (${n.zone}) — click to filter`}
+              title={`Filter by ${n.name}`}
             >
               <span
-                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium transition sm:text-[11px] ${
+                className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-tight shadow-xs transition sm:text-[11px] ${
                   isSelected
-                    ? "bg-zinc-100 text-zinc-950 shadow-sm"
-                    : "bg-zinc-950/75 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+                    ? "bg-stone-900 text-white"
+                    : "border border-stone-200/80 bg-white/85 text-stone-600 backdrop-blur-xs hover:bg-white hover:text-stone-900"
                 }`}
               >
                 {n.name}
@@ -211,17 +259,17 @@ export function PeshawarMap({
           );
         })}
 
-        {/* Clean Issue Pins */}
+        {/* Tactile Map Pins */}
         {issues.map((issue) => {
           const { x, y } = projectToMap(issue.lat, issue.lng);
           const severity = getSeverityLevel(issue.confirmations_count, issue.status);
-          const isSelected = selectedIssueId === issue.id;
+          const isSelected = selectedIssue?.id === issue.id;
           const isJustUpdated = recentlyUpdatedIds.has(issue.id);
           const isResolved = issue.status === "resolved";
 
           const sizePx = isResolved
-            ? 20
-            : Math.min(30, 20 + Math.floor(issue.confirmations_count * 1.4));
+            ? 24
+            : Math.min(34, 24 + Math.floor(issue.confirmations_count * 1.4));
 
           return (
             <button
@@ -230,7 +278,7 @@ export function PeshawarMap({
               onClick={(ev) => {
                 if (pinDropMode) return;
                 ev.stopPropagation();
-                onSelectIssue(issue);
+                onSelectIssue(isSelected ? null : issue);
               }}
               onMouseEnter={() => setHoveredIssue(issue)}
               onMouseLeave={() =>
@@ -242,37 +290,34 @@ export function PeshawarMap({
               }`}
               aria-label={`${issue.title} (${issue.confirmations_count} confirmations)`}
             >
-              {/* Subtle sonar pulse only for verified/critical active issues */}
               {!isResolved && issue.confirmations_count >= 3 && (
                 <span
                   className="animate-pulse-ring pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full"
                   style={{
                     width: `${sizePx + 10}px`,
                     height: `${sizePx + 10}px`,
-                    border: `1.5px solid ${severity.ringColor}`,
+                    backgroundColor: `${severity.ringColor}28`,
                   }}
                 />
               )}
 
               {isJustUpdated && (
-                <span className="pointer-events-none absolute left-1/2 top-1/2 h-11 w-11 -translate-x-1/2 -translate-y-1/2 animate-ping rounded-full border border-emerald-400" />
+                <span className="pointer-events-none absolute left-1/2 top-1/2 h-11 w-11 -translate-x-1/2 -translate-y-1/2 animate-ping rounded-full border-2 border-emerald-600" />
               )}
 
               <span
-                className={`relative flex items-center justify-center rounded-full border-2 font-mono text-[11px] font-semibold shadow-md transition ${
-                  isSelected
-                    ? "border-white ring-2 ring-emerald-400/50"
-                    : "border-zinc-950"
+                className={`relative flex items-center justify-center rounded-full border-2 border-white text-[11px] font-bold shadow-md transition ${
+                  isSelected ? "ring-3 ring-emerald-500/40" : ""
                 }`}
                 style={{
                   width: `${sizePx}px`,
                   height: `${sizePx}px`,
                   backgroundColor: severity.ringColor,
-                  color: "#09090b",
+                  color: "#ffffff",
                 }}
               >
                 {isResolved ? (
-                  <Check className="h-3 w-3 stroke-[2.5]" />
+                  <Check className="h-3.5 w-3.5 stroke-[2.75]" />
                 ) : (
                   issue.confirmations_count
                 )}
@@ -281,63 +326,110 @@ export function PeshawarMap({
           );
         })}
 
-        {/* Hover Preview Card */}
-        {hoveredIssue && !pinDropMode && (
-          <div className="pointer-events-none absolute bottom-3 left-3 z-40 max-w-xs rounded-lg border border-zinc-800 bg-zinc-950/95 p-3 shadow-xl backdrop-blur">
-            <div className="flex items-center justify-between gap-3 text-[11px]">
-              <span className="inline-flex items-center gap-1 font-medium text-zinc-300">
-                <MapPin className="h-3 w-3 text-emerald-400" />
-                {hoveredIssue.area}
+        {/* Interactive Map Popup Card (Supports direct 1-tap Still Happening!) */}
+        {previewCardIssue && !pinDropMode && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute bottom-3 left-3 right-3 z-40 rounded-xl border border-stone-200 bg-white/95 p-3.5 shadow-xl backdrop-blur-md sm:right-auto sm:w-80"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                <MapPin className="h-3 w-3" />
+                {previewCardIssue.area}
               </span>
-              <span className="font-mono font-medium text-zinc-400">
-                {hoveredIssue.confirmations_count} confirmed
-              </span>
+              {selectedIssue && (
+                <button
+                  type="button"
+                  onClick={() => onSelectIssue(null)}
+                  className="rounded p-0.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+                  aria-label="Close pin popup"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
-            <p className="mt-1 line-clamp-1 text-xs font-medium text-zinc-50">
-              {hoveredIssue.title}
+
+            <p className="mt-1 line-clamp-2 text-xs font-semibold leading-snug text-stone-900">
+              {previewCardIssue.title}
             </p>
+
+            {selectedIssue ? (
+              <div className="mt-2.5 flex items-center gap-2">
+                {selectedIssue.status === "active" && (
+                  <button
+                    type="button"
+                    disabled={busyIssueIds.has(selectedIssue.id)}
+                    onClick={() => onToggleConfirm(selectedIssue)}
+                    className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
+                      confirmedIds.has(selectedIssue.id)
+                        ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200"
+                        : "bg-amber-500 text-white hover:bg-amber-600"
+                    }`}
+                  >
+                    <Flame className="h-3.5 w-3.5" />
+                    <span>
+                      {confirmedIds.has(selectedIssue.id)
+                        ? `Confirmed · ${selectedIssue.confirmations_count}`
+                        : `Still happening · ${selectedIssue.confirmations_count}`}
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onOpenDetail(selectedIssue)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-100"
+                >
+                  <span>Details</span>
+                  <ArrowRight className="h-3 w-3" />
+                </button>
+              </div>
+            ) : (
+              <p className="mt-1 text-[11px] text-stone-500">
+                Confirmed by {previewCardIssue.confirmations_count} neighbors · Click pin
+              </p>
+            )}
           </div>
         )}
 
-        {/* Pin Drop Mode Banner */}
+        {/* Pin Drop Instruction */}
         {pinDropMode && (
-          <div className="pointer-events-none absolute left-1/2 top-3 z-40 -translate-x-1/2 whitespace-nowrap rounded-full border border-zinc-700 bg-zinc-950/95 px-3.5 py-1.5 text-xs font-medium text-zinc-100 shadow-lg">
+          <div className="pointer-events-none absolute left-1/2 top-3 z-40 -translate-x-1/2 whitespace-nowrap rounded-full border border-emerald-200 bg-white/95 px-4 py-1.5 text-xs font-semibold text-emerald-800 shadow-md">
             <span className="inline-flex items-center gap-1.5">
-              <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
-              Click anywhere on map to place pin
+              <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
+              Tap anywhere on Peshawar to report an issue there
             </span>
           </div>
         )}
 
-        {/* Clean Severity Legend */}
-        <div className="pointer-events-none absolute bottom-3 right-3 z-30 hidden items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-950/90 px-2.5 py-1.5 text-[11px] text-zinc-400 sm:flex">
+        {/* Legend */}
+        <div className="pointer-events-none absolute bottom-3 right-3 z-30 hidden items-center gap-3 rounded-lg border border-stone-200/90 bg-white/90 px-2.5 py-1.5 text-[11px] font-medium text-stone-600 shadow-xs backdrop-blur-xs md:flex">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-rose-500" /> Critical (6+)
+            <span className="h-2.5 w-2.5 rounded-full bg-rose-600" /> Urgent (6+)
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-amber-500" /> Verified (3–5)
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-600" /> Confirmed (3–5)
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-sky-400" /> Active (1–2)
+            <span className="h-2.5 w-2.5 rounded-full bg-sky-600" /> Reported
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" /> Resolved
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" /> Resolved
           </span>
         </div>
       </div>
 
-      {/* Neighborhood Filter Strip */}
-      <div className="flex items-center gap-1.5 overflow-x-auto border-t border-zinc-800 bg-zinc-950/50 px-3 py-2">
+      {/* Quick Neighborhood Filter Bar */}
+      <div className="flex items-center gap-1.5 overflow-x-auto border-t border-stone-200/80 bg-stone-50/80 px-3 py-2.5">
         <button
           type="button"
           onClick={() => onSelectArea(null)}
-          className={`shrink-0 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+          className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium transition ${
             selectedArea === null
-              ? "bg-zinc-100 text-zinc-950"
-              : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+              ? "bg-stone-900 text-white"
+              : "bg-white text-stone-600 ring-1 ring-stone-200 hover:text-stone-900"
           }`}
         >
-          All Areas
+          All Peshawar
         </button>
         {PESHAWAR_NEIGHBORHOODS.slice(0, 8).map((n) => {
           const count = activeIssues.filter((i) => i.area === n.name).length;
@@ -347,17 +439,19 @@ export function PeshawarMap({
               key={n.name}
               type="button"
               onClick={() => onSelectArea(active ? null : n.name)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
                 active
-                  ? "bg-zinc-100 text-zinc-950"
-                  : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+                  ? "bg-stone-900 text-white"
+                  : "bg-white text-stone-600 ring-1 ring-stone-200 hover:bg-stone-100 hover:text-stone-900"
               }`}
             >
               <span>{n.name}</span>
               {count > 0 && (
                 <span
-                  className={`font-mono text-[10px] ${
-                    active ? "text-zinc-600" : "text-zinc-500"
+                  className={`rounded-full px-1.5 text-[10px] font-semibold ${
+                    active
+                      ? "bg-white/20 text-white"
+                      : "bg-stone-100 text-stone-700"
                   }`}
                 >
                   {count}
