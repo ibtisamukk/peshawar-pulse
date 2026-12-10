@@ -2,9 +2,11 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import {
+  Check,
   CheckCircle2,
   Clock,
   Flame,
+  Link2,
   Loader2,
   MapPin,
   RotateCcw,
@@ -44,6 +46,7 @@ export function IssueDetailDrawer({
   const [loadingUpdates, setLoadingUpdates] = useState(false);
   const [note, setNote] = useState("");
   const [postingNote, setPostingNote] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
     if (!issue) return;
@@ -151,14 +154,44 @@ export function IssueDetailDrawer({
               {issue.title}
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
-            aria-label="Close details"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={async () => {
+                if (typeof window === "undefined") return;
+                const url = `${window.location.origin}/?issue=${issue.id}`;
+                try {
+                  await navigator.clipboard.writeText(url);
+                  setCopiedLink(true);
+                  setTimeout(() => setCopiedLink(false), 2000);
+                } catch {
+                  // Ignore clipboard errors
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-emerald-500/50 hover:text-emerald-200"
+              title="Copy direct link to this Peshawar issue"
+            >
+              {copiedLink ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  <span className="text-emerald-300">Copied</span>
+                </>
+              ) : (
+                <>
+                  <Link2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Share</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+              aria-label="Close details"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Scrollable Content */}

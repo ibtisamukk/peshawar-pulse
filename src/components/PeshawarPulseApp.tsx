@@ -26,6 +26,7 @@ import { ReportIssueModal } from "./ReportIssueModal";
 import { AuthModal } from "./AuthModal";
 import { IssueDetailDrawer } from "./IssueDetailDrawer";
 import { ShareQrModal } from "./ShareQrModal";
+import { CityPulseBrief } from "./CityPulseBrief";
 import { CategoryIcon } from "./CategoryBadge";
 
 interface PeshawarPulseAppProps {
@@ -85,6 +86,29 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
   const [realtimeConnected, setRealtimeConnected] = useState(false);
   const [onlineCount, setOnlineCount] = useState(1);
   const [toasts, setToasts] = useState<LiveToast[]>([]);
+  const [edgeRefreshSignal, setEdgeRefreshSignal] = useState(0);
+
+  // Sync deep-link ?issue=<id> on initial load
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const linkedId = params.get("issue");
+    if (linkedId) {
+      setSelectedIssueId(linkedId);
+    }
+  }, []);
+
+  // Keep URL query parameter cleanly synced when inspecting an issue
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (selectedIssueId) {
+      url.searchParams.set("issue", selectedIssueId);
+    } else {
+      url.searchParams.delete("issue");
+    }
+    window.history.replaceState({}, "", url.toString());
+  }, [selectedIssueId]);
 
   const pendingActionRef = useRef<PendingAction | null>(null);
 
@@ -178,6 +202,7 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
             return [created, ...prev];
           });
           flashIssue(created.id);
+          setEdgeRefreshSignal((n) => n + 1);
           pushToast(`New report in ${created.area}: ${created.title}`, "emerald");
         }
       )
@@ -191,6 +216,7 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
             prev.map((i) => (i.id === updated.id ? updated : i))
           );
           flashIssue(updated.id);
+          setEdgeRefreshSignal((n) => n + 1);
           if (prevIssue?.status && prevIssue.status !== updated.status) {
             pushToast(
               updated.status === "resolved"
@@ -627,6 +653,12 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
           </div>
         )}
 
+        {/* Live Edge Intelligence Brief & Realtime Activity Ticker */}
+        <CityPulseBrief
+          refreshSignal={edgeRefreshSignal}
+          onFocusIssue={(id) => setSelectedIssueId(id)}
+        />
+
         {/* City Intelligence KPI Strip */}
         <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <div className="rounded-2xl border border-slate-800/90 bg-slate-900/65 p-4">
@@ -903,10 +935,35 @@ export function PeshawarPulseApp({ initialIssues }: PeshawarPulseAppProps) {
             Supabase Builder Day Peshawar
           </span>
           <span className="font-mono text-[11px] text-emerald-400/80">
-            Powered by Supabase Postgres · Realtime · Auth · Storage
+            Powered by Supabase Postgres · Realtime · Auth · Storage · Edge Functions
           </span>
         </footer>
       </main>
+
+      {/* Mobile Floating Quick Action Bar */}
+      <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-2 border-t border-emerald-500/20 bg-[#070b0f]/95 px-4 py-2.5 backdrop-blur-lg sm:hidden">
+        <button
+          type="button"
+          onClick={() => setQrModalOpen(true)}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200"
+        >
+          <QrCode className="h-4 w-4 text-emerald-400" />
+          <span>QR</span>
+        </button>
+        <div className="flex items-center gap-1.5 text-xs text-slate-300">
+          <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+          <span className="font-mono font-bold text-white">{onlineCount}</span>
+          <span className="text-slate-400">live</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => handleOpenReport(null)}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.4)]"
+        >
+          <Plus className="h-4 w-4 stroke-[2.5]" />
+          <span>Report Issue</span>
+        </button>
+      </div>
 
       {/* Modals & Drawers */}
       <ReportIssueModal

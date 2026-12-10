@@ -9,11 +9,12 @@ Instead of a static complaint form, **Peshawar Pulse** uses **live Community Ver
 3. Anyone can click **"Still happening"** to confirm an issue in real time — higher confirmations push urgent issues to the top of the priority feed and amplify their hotspot pulse on the live city map.
 4. Resolved problems can be marked **Resolved** with live status updates in the activity timeline.
 
-## Supabase Features Used (4/5)
-- **Database (Postgres + RLS + Triggers):** `issues`, `issue_confirmations`, and `issue_updates` tables with Row-Level Security and atomic confirmation-count triggers.
-- **Realtime:** Live Postgres Changes subscriptions for instant issue creation, verification counts, and status updates, plus Realtime Presence showing live residents watching.
-- **Auth:** Quick email/password & guest authentication for reporting, confirming, and resolving issues while keeping the dashboard publicly viewable.
-- **Storage:** Public `issue-photos` bucket with authenticated upload policies for visual evidence attached to reports.
+## Supabase Features Used (5/5)
+- **Database (Postgres + RLS + Triggers + RPC):** `issues`, `issue_confirmations`, and `issue_updates` tables with Row-Level Security, atomic confirmation-count triggers, and a secure `set_issue_status` RPC.
+- **Realtime:** Live Postgres Changes subscriptions for instant issue creation, verification counts, status updates, and live activity ticker, plus Realtime Presence showing live residents watching.
+- **Auth:** 1-click Anonymous Guest Access and instant email/password authentication for reporting, confirming, and resolving issues while keeping the dashboard publicly viewable.
+- **Storage:** Public `issue-photos` bucket with user-scoped RLS policies for photo proof attached to civic reports.
+- **Edge Functions:** `city-pulse-summary` Deno Edge Function computing Peshawar's live alert level, dominant category, resolution rate, and top hotspot brief.
 
 ## Local Setup
 1. Copy `.env.example` to `.env.local` and set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
